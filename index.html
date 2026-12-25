@@ -944,19 +944,23 @@ const IS_BRIDGE_CLIENT=location.origin!==BRIDGE_ORIGIN;
 const META_KEY='delta_study_ops_sync_meta';
 let cloud=IS_BRIDGE_CLIENT?{bridge:true}:null, cloudSession=null, cloudAt=0, cloudRev=0, syncState='local', pushTimer=null, pushing=false;
 let syncTab='workbuddy', pendingOtp=null, otpTimer=null, otpLeft=0;
-let bridgeFrame=null, bridgeReady=null, bridgeSeq=0;
+let bridgeFrame=null, bridgeReady=null, bridgeSeq=0, oauthTimer=null;
 const bridgeWaiters=new Map();
+function hideBridgeOverlay(){
+  if(bridgeFrame)bridgeFrame.classList.remove('visible');
+  clearTimeout(oauthTimer);oauthTimer=null;
+}
 function onBridgeMsg(e){
   if(e.origin!==BRIDGE_ORIGIN)return;
   const d=e.data;
   if(!d||d.__syncBridge!==1)return;
   const ev=d.type==='event'?d.event:d.type;
   if(ev==='signed_in'){
-    if(bridgeFrame)bridgeFrame.classList.remove('visible');
+    hideBridgeOverlay();
     cloudSession=d.session||null;
     afterAuth(cloudSession).then(renderSyncModal);
   }else if(ev==='login_error'){
-    if(bridgeFrame)bridgeFrame.classList.remove('visible');
+    hideBridgeOverlay();
     setSyncState(cloudSession?'synced':'local');
     syncMsg(d.message||'登录未完成，请重试');
   }
@@ -1181,9 +1185,14 @@ function startOAuth(provider){
     setSyncState('busy','登录中…');
     syncMsg('正在打开安全登录窗口，请完成授权…',true);
     if(bridgeFrame)bridgeFrame.classList.add('visible');
+    clearTimeout(oauthTimer);
+    oauthTimer=setTimeout(()=>{
+      hideBridgeOverlay();setSyncState(cloudSession?'synced':'local');
+      syncMsg('登录窗口已关闭，未完成授权，可重试');
+    },45000);
     bridgeCall('oauth',{provider}).then(r=>{
-      if(r&&r.error){if(bridgeFrame)bridgeFrame.classList.remove('visible');setSyncState(cloudSession?'synced':'local');syncMsg(r.error.message||'登录发起失败');}
-    }).catch(()=>{if(bridgeFrame)bridgeFrame.classList.remove('visible');setSyncState(cloudSession?'synced':'local');syncMsg('登录发起失败，请检查网络');});
+      if(r&&r.error){hideBridgeOverlay();setSyncState(cloudSession?'synced':'local');syncMsg(r.error.message||'登录发起失败');}
+    }).catch(()=>{hideBridgeOverlay();setSyncState(cloudSession?'synced':'local');syncMsg('登录发起失败，请检查网络');});
     return;
   }
   const back=new URL(location.href);
@@ -1267,6 +1276,7 @@ async function restoreAuth(){
   }catch(e){setSyncState('error','同步未连接');}
 }
 async function initCloud(){
+  hideBridgeOverlay();
   if(IS_BRIDGE_CLIENT){
     try{ await bridgeCall('getSession'); }
     catch(e){ setSyncState('error','同步未连接 · 点此重试'); renderSyncModal(); return; }
@@ -2137,8 +2147,9 @@ function exportCard(){
 }
 
 /* ==================== 事件 ==================== */
-document.getElementById('view').addEventListener('click',e=>{
+document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t) return;
+  if(t.closest('#syncModal'))return;
   if(t.dataset.nav){
     if(t.dataset.wsub&&(t.dataset.wsub==='all'||SUBJECTS[t.dataset.wsub])){wrongSub=t.dataset.wsub;S.wrongSub=wrongSub;save();}
     screen=t.dataset.nav;beep('click');render();window.scrollTo(0,0);return;
@@ -2231,7 +2242,12 @@ document.addEventListener('click',e=>{
   }
 });
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&cloudSession){pullCloud(false).catch(()=>setSyncState('error','同步异常'));}
+  if(!document.hidden){
+    if(bridgeFrame&&bridgeFrame.classList.contains('visible')){
+      setTimeout(()=>{if(bridgeFrame&&bridgeFrame.classList.contains('visible'))hideBridgeOverlay();},2000);
+    }
+    if(cloudSession){pullCloud(false).catch(()=>setSyncState('error','同步异常'));}
+  }
 });
 window.addEventListener('online',()=>{
   if(cloudSession){pullCloud(false).then(()=>pushCloud(false)).catch(()=>setSyncState('error','同步异常'));}
@@ -2240,6 +2256,7 @@ if(['home','map','wrong','armory','parent'].indexOf(location.hash.slice(1))>=0){
   screen=location.hash.slice(1);
 }
 document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&bridgeFrame&&bridgeFrame.classList.contains('visible')){hideBridgeOverlay();return;}
   if(screen!=='mission'||!mission||mission.feedback||mission.done) return;
   const q=mission.questions[mission.idx];
   if(q.type==='choice'){
