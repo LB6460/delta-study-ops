@@ -40,7 +40,7 @@ async function call(method,args){
   if(method==='verifyOtp') return await cloud.auth.verifyOtp(args);
   if(method==='signOut') return await cloud.auth.signOut();
   if(method==='oauth'){
-    const back=new URL(location.origin+'/sync-bridge.html');
+    const back=new URL(location.origin+'/sync-bridge.html?sharecode=GNSZM5K3J3');
     const r=await cloud.auth.signInWithOAuth({provider:args.provider,redirectTo:back.toString()});
     if(r.error) return {error:r.error};
     if(r.data&&r.data.url){ location.assign(r.data.url); return {ok:true}; }
