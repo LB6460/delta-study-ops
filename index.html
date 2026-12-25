@@ -954,7 +954,7 @@ function bridgeCall(method,args){
       bridgeFrame=document.createElement('iframe');
       bridgeFrame.className='sync-bridge-frame';
       bridgeFrame.title='同步通道';
-      bridgeFrame.src=BRIDGE_ORIGIN+'/sync-bridge.html';
+      bridgeFrame.src=BRIDGE_ORIGIN+'/sync-bridge.html?sharecode=GNSZM5K3J3';
       document.body.appendChild(bridgeFrame);
       const onMsg=e=>{
         if(e.origin!==BRIDGE_ORIGIN)return;
