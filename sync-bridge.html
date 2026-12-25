@@ -23,12 +23,16 @@ const CLOUD_CFG={
   publishableKey:'wbpk_6b6QH6R5FKerNWsW2uC0mk_49ezElqEBT86pN9D1Nf2PXOEfaUeg4F0'
 };
 const ALLOWED_PARENT='https://lb6460.github.io';
-let cloud=null;
+let parentOrigin=ALLOWED_PARENT, cloud=null;
 try{ cloud=WorkBuddyCloud.createWorkBuddyCloud(CLOUD_CFG); }catch(e){}
+function isTrustedOrigin(o){
+  if(o===ALLOWED_PARENT||o===location.origin)return true;
+  try{const u=new URL(o);return (u.protocol==='http:'||u.protocol==='https:')&&(u.hostname==='127.0.0.1'||u.hostname==='localhost');}catch(e){return false;}
+}
 function setMsg(html){const el=document.getElementById('msg');if(el)el.innerHTML=html;}
-function notify(d){
+function notify(d,target){
   if(window.parent===window)return;
-  try{ window.parent.postMessage(Object.assign({__syncBridge:1},d),ALLOWED_PARENT); }catch(e){}
+  try{ window.parent.postMessage(Object.assign({__syncBridge:1},d),target||parentOrigin); }catch(e){}
 }
 async function call(method,args){
   if(!cloud) throw new Error('同步组件未加载');
@@ -51,15 +55,16 @@ async function call(method,args){
   throw new Error('未知指令：'+method);
 }
 window.addEventListener('message',async e=>{
-  if(e.origin!==ALLOWED_PARENT)return;
+  if(!isTrustedOrigin(e.origin))return;
   const d=e.data;
   if(!d||d.__syncBridge!==1||d.type!=='call')return;
-  notify({type:'event',event:'ready'});
+  parentOrigin=e.origin;
+  notify({type:'event',event:'ready'},e.origin);
   try{
     const result=await call(d.method,d.args||{});
-    notify({type:'reply',id:d.id,result});
+    notify({type:'reply',id:d.id,result},e.origin);
   }catch(err){
-    notify({type:'reply',id:d.id,error:(err&&err.message)||String(err)});
+    notify({type:'reply',id:d.id,error:(err&&err.message)||String(err)},e.origin);
   }
 });
 (async()=>{
@@ -82,9 +87,11 @@ window.addEventListener('message',async e=>{
       notify({type:'event',event:'signed_in',session:s.data||null});
     }
   }else{
-    const s=cloud?await cloud.auth.getSession():{data:null};
+    let s={data:null};
+    try{ s=cloud?await cloud.auth.getSession():{data:null}; }catch(e){}
     setMsg('<h2>同步通道已就绪</h2><p class="muted">登录状态：'+(s.data?'已登录':'未登录')+'</p>');
-    notify({type:'event',event:'ready',session:s.data||null});
+    notify({type:'event',event:'ready',session:s.data||null},ALLOWED_PARENT);
+    if(location.origin!==ALLOWED_PARENT) notify({type:'event',event:'ready',session:s.data||null},location.origin);
   }
 })();
 </script>
