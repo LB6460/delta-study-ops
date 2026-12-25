@@ -451,7 +451,7 @@ button{cursor:pointer}
     </div>
     <nav class="nav" id="nav"></nav>
     <div class="hud-right">
-      <button class="sync-chip" id="syncBtn" title="跨设备同步设置"><span class="sync-dot"></span><span id="syncLabel">本地存档</span></button>
+      <button class="sync-chip" id="syncBtn" title="点击打开同步设置 / 重试连接"><span class="sync-dot"></span><span id="syncLabel">本地存档</span></button>
       <button class="icon-btn" id="soundBtn" title="音效开关">🔊</button>
     </div>
   </header>
@@ -946,48 +946,53 @@ let cloud=IS_BRIDGE_CLIENT?{bridge:true}:null, cloudSession=null, cloudAt=0, clo
 let syncTab='workbuddy', pendingOtp=null, otpTimer=null, otpLeft=0;
 let bridgeFrame=null, bridgeReady=null, bridgeSeq=0;
 const bridgeWaiters=new Map();
+function onBridgeMsg(e){
+  if(e.origin!==BRIDGE_ORIGIN)return;
+  const d=e.data;
+  if(!d||d.__syncBridge!==1)return;
+  const ev=d.type==='event'?d.event:d.type;
+  if(ev==='signed_in'){
+    if(bridgeFrame)bridgeFrame.classList.remove('visible');
+    cloudSession=d.session||null;
+    afterAuth(cloudSession).then(renderSyncModal);
+  }else if(ev==='login_error'){
+    if(bridgeFrame)bridgeFrame.classList.remove('visible');
+    setSyncState(cloudSession?'synced':'local');
+    syncMsg(d.message||'登录未完成，请重试');
+  }
+  if(d.type==='reply'&&bridgeWaiters.has(d.id)){
+    const w=bridgeWaiters.get(d.id);bridgeWaiters.delete(d.id);
+    d.error?w.reject(new Error(d.error)):w.resolve(d.result);
+  }
+}
+function ensureBridge(){
+  if(bridgeFrame)return bridgeReady;
+  bridgeReady=new Promise(res=>{
+    bridgeFrame=document.createElement('iframe');
+    bridgeFrame.className='sync-bridge-frame';
+    bridgeFrame.title='同步通道';
+    bridgeFrame.src=BRIDGE_ORIGIN+'/sync-bridge.html?sharecode=GNSZM5K3J3';
+    document.body.appendChild(bridgeFrame);
+    window.addEventListener('message',onBridgeMsg);
+    const done=()=>res();
+    bridgeFrame.addEventListener('load',done,{once:true});
+    setTimeout(done,2500);
+  });
+  return bridgeReady;
+}
 function bridgeCall(method,args){
   return new Promise((resolve,reject)=>{
-    let ready=bridgeReady;
-    if(!ready){
-      ready=new Promise((res,rej)=>{
-      bridgeFrame=document.createElement('iframe');
-      bridgeFrame.className='sync-bridge-frame';
-      bridgeFrame.title='同步通道';
-      bridgeFrame.src=BRIDGE_ORIGIN+'/sync-bridge.html?sharecode=GNSZM5K3J3';
-      document.body.appendChild(bridgeFrame);
-      const onMsg=e=>{
-        if(e.origin!==BRIDGE_ORIGIN)return;
-        const d=e.data;
-        if(!d||d.__syncBridge!==1)return;
-        const ev=d.type==='event'?d.event:d.type;
-        if(ev==='ready'||ev==='signed_in'||ev==='login_error'){
-          if(ev==='signed_in'){
-            if(bridgeFrame)bridgeFrame.classList.remove('visible');
-            cloudSession=d.session||null;
-            afterAuth(cloudSession).then(renderSyncModal);
-          }else if(ev==='login_error'){
-            if(bridgeFrame)bridgeFrame.classList.remove('visible');
-            setSyncState(cloudSession?'synced':'local');
-            syncMsg(d.message||'登录未完成，请重试');
-          }
-          if(ev==='ready'){res(d);return;}
-        }
-        if(d.type==='reply'&&bridgeWaiters.has(d.id)){
-          const w=bridgeWaiters.get(d.id);bridgeWaiters.delete(d.id);
-          d.error?w.reject(new Error(d.error)):w.resolve(d.result);
-        }
-      };
-      window.addEventListener('message',onMsg);
-      setTimeout(()=>rej(new Error('同步通道加载超时，请刷新重试')),15000);
-      });
-      bridgeReady=ready;
-    }
-    ready.then(()=>{
+    ensureBridge().then(()=>{
       const id=++bridgeSeq;
       bridgeWaiters.set(id,{resolve,reject});
-      bridgeFrame.contentWindow.postMessage({__syncBridge:1,type:'call',id,method,args:args||{}},BRIDGE_ORIGIN);
-      setTimeout(()=>{if(bridgeWaiters.has(id)){bridgeWaiters.delete(id);reject(new Error('同步请求超时，请重试'));}},20000);
+      const send=()=>{
+        if(!bridgeWaiters.has(id))return;
+        try{ bridgeFrame.contentWindow.postMessage({__syncBridge:1,type:'call',id,method,args:args||{}},BRIDGE_ORIGIN); }
+        catch(err){ bridgeWaiters.delete(id); reject(err); }
+      };
+      setTimeout(send,200);
+      setTimeout(send,3500);
+      setTimeout(()=>{if(bridgeWaiters.has(id)){bridgeWaiters.delete(id);reject(new Error('同步请求超时，请重试'));}},12000);
     }).catch(reject);
   });
 }
@@ -1141,6 +1146,14 @@ function renderSyncModal(){
     return;
   }
   intro.textContent='登录同一账号后，闯关进度、错题库、装备与家长自定义题会在手机和电脑之间自动同步。';
+  const errTip=syncState==='error'
+    ?'<div style="padding:10px 12px;margin-bottom:12px;border:1px solid rgba(255,87,87,.45);background:rgba(255,87,87,.08);font-size:12px;line-height:1.6">'
+      +'同步通道暂时没连上（本地预览或网络受限时常见）。本地闯关不受影响，可重试连接，或直接打开线上版登录同步。'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
+      +'<button class="btn sm" type="button" data-sync="retry">↻ 重新连接</button>'
+      +'<a class="btn sm ghost" style="text-decoration:none" href="https://lb6460.github.io/delta-study-ops/" target="_blank" rel="noopener">打开线上版</a>'
+      +'</div></div>'
+    :'';
   const tabs=[['workbuddy','WorkBuddy 账号'],['phone','手机号验证码'],['wechat','微信登录']];
   let form='';
   if(!cloud){
@@ -1157,7 +1170,7 @@ function renderSyncModal(){
     form='<div class="sync-form"><button class="btn" data-sync="oauth-wx">微信授权登录</button>'
       +'<p class="muted" style="font-size:11px">手机微信内可快捷登录，电脑端可扫码登录。</p></div>';
   }
-  body.innerHTML='<div class="sync-tabs">'+tabs.map(([k,n])=>'<button class="'+(syncTab===k?'active':'')+'" data-sync="tab" data-tab="'+k+'">'+n+'</button>').join('')+'</div>'
+  body.innerHTML=errTip+'<div class="sync-tabs">'+tabs.map(([k,n])=>'<button class="'+(syncTab===k?'active':'')+'" data-sync="tab" data-tab="'+k+'">'+n+'</button>').join('')+'</div>'
     +form+'<div class="sync-msg" id="syncMsg"></div>';
 }
 function showSyncModal(){document.getElementById('syncModal').classList.remove('hidden');renderSyncModal();}
@@ -1256,7 +1269,7 @@ async function restoreAuth(){
 async function initCloud(){
   if(IS_BRIDGE_CLIENT){
     try{ await bridgeCall('getSession'); }
-    catch(e){ setSyncState('error','同步通道未连接'); renderSyncModal(); return; }
+    catch(e){ setSyncState('error','同步未连接 · 点此重试'); renderSyncModal(); return; }
     await restoreAuth(); renderSyncModal(); return;
   }
   if(!window.WorkBuddyCloud||typeof WorkBuddyCloud.createWorkBuddyCloud!=='function'){setSyncState('error','同步组件未加载');renderSyncModal();return;}
@@ -2183,13 +2196,25 @@ document.getElementById('soundBtn').addEventListener('click',()=>{
   S.sound=!S.sound;save();document.getElementById('soundBtn').textContent=S.sound?'🔊':'🔇';if(S.sound)beep('click');
 });
 /* ---------- 云端同步事件 ---------- */
-document.getElementById('syncBtn').addEventListener('click',showSyncModal);
+document.getElementById('syncBtn').addEventListener('click',()=>{
+  if(syncState==='error'&&IS_BRIDGE_CLIENT){
+    bridgeFrame=null;bridgeReady=null;
+    setSyncState('busy','连接中…');
+    initCloud().then(()=>showSyncModal());
+  }else showSyncModal();
+});
 document.getElementById('syncClose').addEventListener('click',hideSyncModal);
 document.getElementById('syncModal').addEventListener('click',e=>{if(e.target.id==='syncModal')hideSyncModal();});
 document.addEventListener('click',e=>{
   const t=e.target.closest('button[data-sync]');if(!t)return;
   const act=t.dataset.sync;
   if(act==='open'){showSyncModal();return;}
+  if(act==='retry'){
+    bridgeFrame=null;bridgeReady=null;
+    setSyncState('busy','连接中…');
+    initCloud().then(()=>{showSyncModal();toast(syncState==='error'?'仍未连上，请稍后重试':'同步通道已连接');});
+    return;
+  }
   if(act==='now'){syncNow().then(()=>{if(screen==='parent')render();});return;}
   if(act==='tab'){syncTab=t.dataset.tab;renderSyncModal();return;}
   if(act==='oauth-wb'){startOAuth('workbuddy');return;}
