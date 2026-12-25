@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>同步桥接 · 三角洲学习行动</title>
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<style>
+body{margin:0;background:#0a0e0c;color:#e8efe6;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+#msg{padding:28px;max-width:520px;margin:0 auto}
+h2{color:#ffb347;font-size:18px;margin:0 0 12px}
+.muted{color:#9aa89b;font-size:12px}
+</style>
+</head>
+<body>
+<div id="msg"><h2>同步服务连接中…</h2><p class="muted">正在为工作台建立安全登录通道，请稍候。</p></div>
+<script>
+/* 由主应用域名承载，仅响应 GitHub Pages 的 postMessage 指令；
+   所有云 SDK 调用都在本页同源 Origin 下执行，满足服务端精确 Origin 校验。 */
+const CLOUD_CFG={
+  endpoint:'https://delta-study-ops-94297.app.workbuddy.host',
+  oauthRelayBaseUrl:'https://www.workbuddy.cn/v2/as/genie-baas/oauth',
+  publishableKey:'wbpk_6b6QH6R5FKerNWsW2uC0mk_49ezElqEBT86pN9D1Nf2PXOEfaUeg4F0'
+};
+const ALLOWED_PARENT='https://lb6460.github.io';
+let cloud=null;
+try{ cloud=WorkBuddyCloud.createWorkBuddyCloud(CLOUD_CFG); }catch(e){}
+function setMsg(html){const el=document.getElementById('msg');if(el)el.innerHTML=html;}
+function notify(d){
+  if(window.parent===window)return;
+  try{ window.parent.postMessage(Object.assign({__syncBridge:1},d),ALLOWED_PARENT); }catch(e){}
+}
+async function call(method,args){
+  if(!cloud) throw new Error('同步组件未加载');
+  if(method==='getSession'){
+    const r=await cloud.auth.getSession();
+    return {session:r.data||null,error:r.error||null};
+  }
+  if(method==='sendOtp') return await cloud.auth.sendOtp(args);
+  if(method==='verifyOtp') return await cloud.auth.verifyOtp(args);
+  if(method==='signOut') return await cloud.auth.signOut();
+  if(method==='oauth'){
+    const back=new URL(location.origin+'/sync-bridge.html');
+    const r=await cloud.auth.signInWithOAuth({provider:args.provider,redirectTo:back.toString()});
+    if(r.error) return {error:r.error};
+    if(r.data&&r.data.url){ location.assign(r.data.url); return {ok:true}; }
+    return {error:new Error('登录发起失败')};
+  }
+  if(method==='select') return await cloud.database.from('study_save').select(args.cols).maybeSingle();
+  if(method==='upsert') return await cloud.database.from('study_save').upsert(args.payload,{onConflict:'owner_id'}).select('rev,updated_at').maybeSingle();
+  throw new Error('未知指令：'+method);
+}
+window.addEventListener('message',async e=>{
+  if(e.origin!==ALLOWED_PARENT)return;
+  const d=e.data;
+  if(!d||d.__syncBridge!==1||d.type!=='call')return;
+  notify({type:'event',event:'ready'});
+  try{
+    const result=await call(d.method,d.args||{});
+    notify({type:'reply',id:d.id,result});
+  }catch(err){
+    notify({type:'reply',id:d.id,error:(err&&err.message)||String(err)});
+  }
+});
+(async()=>{
+  const url=new URL(location.href);
+  if(url.searchParams.has('code')||url.searchParams.has('error')){
+    const provider=url.searchParams.get('provider');
+    let res=null;
+    try{
+      if(provider==='workbuddy'&&typeof cloud.auth.handleWorkBuddyCallback==='function') res=await cloud.auth.handleWorkBuddyCallback();
+      else if(provider==='wechat'&&typeof cloud.auth.handleWechatWebCallback==='function') res=await cloud.auth.handleWechatWebCallback();
+    }catch(err){ res={error:err}; }
+    ['code','state','provider','error','error_description'].forEach(k=>url.searchParams.delete(k));
+    history.replaceState(null,'',url.pathname+url.search+url.hash);
+    if(res&&res.error){
+      setMsg('<h2>登录未完成</h2><p class="muted">'+String(res.error.message||res.error)+'</p>');
+      notify({type:'event',event:'login_error',message:String(res.error.message||res.error)});
+    }else{
+      const s=await cloud.auth.getSession();
+      setMsg('<h2>登录成功</h2><p class="muted">正在返回学习工作台…</p>');
+      notify({type:'event',event:'signed_in',session:s.data||null});
+    }
+  }else{
+    const s=cloud?await cloud.auth.getSession():{data:null};
+    setMsg('<h2>同步通道已就绪</h2><p class="muted">登录状态：'+(s.data?'已登录':'未登录')+'</p>');
+    notify({type:'event',event:'ready',session:s.data||null});
+  }
+})();
+</script>
+</body>
+</html>
