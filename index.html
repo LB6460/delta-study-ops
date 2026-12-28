@@ -436,6 +436,20 @@ button{cursor:pointer}
 .sync-account{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
   padding:12px;background:var(--panel2);border:1px solid var(--line2);margin:12px 0}
 @media(max-width:520px){.modal{padding:16px}.sync-tabs button{min-width:80px;font-size:10px}}
+.upload-modal{width:min(760px,100%)}
+.up-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.up-bar select{background:#0d130f;border:1px solid var(--line2);color:var(--txt);padding:8px 10px;font-size:13px;font-family:var(--sans)}
+.up-drop{margin-top:12px;padding:22px 14px;border:1px dashed var(--line2);background:var(--panel2);
+  text-align:center;cursor:pointer;transition:.15s;color:var(--txt);font-size:13px;line-height:1.8}
+.up-drop:hover,.up-drop.drag{border-color:var(--orange);background:rgba(255,122,24,.08)}
+.up-summary{margin-top:12px;padding:10px 12px;background:var(--panel2);border:1px solid var(--line2);font-size:12px;color:var(--txt)}
+.up-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.up-list{margin-top:10px;max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.up-row{display:flex;gap:10px;align-items:flex-start;padding:10px;background:var(--panel2);border:1px solid var(--line2);cursor:pointer}
+.up-row:hover{border-color:var(--orange)}
+.up-row input{margin-top:3px;accent-color:var(--orange);flex:none}
+.up-q{font-size:13px;line-height:1.6;color:var(--txt)}
+.up-m{font-size:11px;line-height:1.6;color:var(--muted);margin-top:4px;word-break:break-all}
 </style>
 </head>
 <body>
@@ -466,6 +480,41 @@ button{cursor:pointer}
     <p class="muted" id="syncIntro">登录同一账号后，闯关进度、错题库、装备与家长自定义题会在手机和电脑之间自动同步。</p>
     <div id="syncBody"></div>
     <div class="sync-note">同步内容：关卡解锁与星级、积分与军衔、装备与配装、错题库与攻克状态、抽题轮换记录、自定义题目。数据按账号隔离，仅本人可读写；未登录或断网时仍可离线闯关，联网后自动同步。</div>
+  </div>
+</div>
+<div id="uploadModal" class="modal-mask hidden">
+  <div class="modal upload-modal">
+    <button class="modal-close" id="uploadClose" aria-label="关闭">×</button>
+    <div class="eyebrow">IMPORT BANK // 自定义题库上传</div>
+    <h3>上传题库文档</h3>
+    <p class="muted" style="margin-top:6px">支持 PDF、Word（.docx）、Excel（.xlsx/.xls）、CSV、TXT、Markdown、JSON。文件仅在本机解析，题目导入后随账号同步到手机和 PC。</p>
+    <div class="up-bar">
+      <label class="muted" style="font-size:12px">默认科目
+        <select id="upDefaultSub"><option value="math">数学</option><option value="chinese">语文</option><option value="english">英语</option></select>
+      </label>
+      <button class="btn sm" id="upPickBtn" type="button">📁 选择文件</button>
+      <input type="file" id="upFile" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md,.json" hidden>
+    </div>
+    <div class="up-drop" id="upDrop">把文件拖到这里，或点击上方按钮选择<br><span class="muted">单文件 ≤ 20MB · 支持多份文档依次上传</span></div>
+    <div id="upStatus" class="sync-msg"></div>
+    <div id="upResult" style="display:none">
+      <div class="up-summary" id="upSummary"></div>
+      <div class="up-tools">
+        <button class="btn sm ghost" id="upSelectAll" type="button">全选</button>
+        <button class="btn sm ghost" id="upSelectNone" type="button">全不选</button>
+        <span class="muted" style="font-size:11px">勾选需要导入的题目，重复题自动跳过</span>
+      </div>
+      <div class="up-list" id="upList"></div>
+      <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+        <button class="btn sm" id="upImport" type="button">✓ 导入选中题目</button>
+        <button class="btn sm ghost" id="upCancel" type="button">取消</button>
+      </div>
+    </div>
+    <div class="sync-note">
+      <b>表格推荐列</b>：题干 / 选项A / 选项B / 选项C / 选项D / 答案 / 解析 / 科目 / 题型 / 来源（可缺列，按表头自动识别）。<br>
+      <b>文档推荐写法</b>：<code>1. 题干 … A. … B. … C. … D. … 答案：B 解析：…</code>，也支持填空题、计算题、应用题。<br>
+      <b>说明</b>：扫描版 PDF 或图片需先 OCR 转为可复制文字；旧版 .doc 请先另存为 .docx；表格中「科目」列可分别填数学/语文/英语，留空则使用上方默认科目。
+    </div>
   </div>
 </div>
 
@@ -881,7 +930,7 @@ Object.entries(SUBJECTS).forEach(([sub,o])=>{
 function allQuestions(sub,type){
   const base=(SUBJECTS[sub].bank[type]||[]).slice();
   const custom=(S.custom||[]).filter(x=>x.sub===sub&&x.type===type).map((x,i)=>Object.assign({},x,{
-    id:'custom-'+sub+'-'+type+'-'+i,sub,type,kp:autoKp(sub,type,x),diff:2,src:'家长自定义题'
+    id:'custom-'+sub+'-'+type+'-'+i,sub,type,kp:autoKp(sub,type,x),diff:2,src:x.src||'家长自定义题'
   }));
   return base.concat(custom);
 }
@@ -1029,6 +1078,16 @@ function setSyncState(st,label){
   if(lb) lb.textContent=label||({local:'本地存档',busy:'同步中…',synced:'已同步',error:'同步未连接'}[st]||'本地存档');
   if(btn) btn.className='sync-chip '+(st==='synced'?'on':st==='busy'?'busy':st==='error'?'err':'');
 }
+function mergeStats(a,b){
+  const x=clone(DEFAULT.stats),p=a||{},q=b||{};
+  const mx=(u,v)=>[Math.max(Number(u&&u[0])||0,Number(v&&v[0])||0),Math.max(Number(u&&u[1])||0,Number(v&&v[1])||0)];
+  x.total=Math.max(Number(p.total)||0,Number(q.total)||0);
+  x.right=Math.max(Number(p.right)||0,Number(q.right)||0);
+  Object.keys(Object.assign({},p.bySubject,q.bySubject)).forEach(k=>{x.bySubject[k]=mx(p.bySubject&&p.bySubject[k],q.bySubject&&q.bySubject[k]);});
+  Object.keys(Object.assign({},p.byType,q.byType)).forEach(k=>{x.byType[k]=mx(p.byType&&p.byType[k],q.byType&&q.byType[k]);});
+  Object.keys(Object.assign({},p.byTypeDetail,q.byTypeDetail)).forEach(k=>{x.byTypeDetail[k]=mx(p.byTypeDetail&&p.byTypeDetail[k],q.byTypeDetail&&q.byTypeDetail[k]);});
+  return x;
+}
 function mergeSave(a,b){
   const out=clone(a),x=b||{};
   out.points=Math.max(Number(a.points)||0,Number(x.points)||0);
@@ -1045,7 +1104,7 @@ function mergeSave(a,b){
     if(!p||Number(q.rarity)>Number(p.rarity)||(Number(q.rarity)===Number(p.rarity)&&Number(q.score)>Number(p.score))) out.equips[k]=clone(q);
   });
   out.loadout=Object.assign({},x.loadout||{},a.loadout||{});
-  out.stats=clone(x.stats||a.stats||DEFAULT.stats);
+  out.stats=mergeStats(a.stats,x.stats);
   out.custom=(a.custom||[]).slice();
   (x.custom||[]).forEach(q=>{if(q&&q.q&&!out.custom.some(z=>z.q===q.q&&z.type===q.type))out.custom.push(clone(q));});
   out.qseen=Object.assign({},a.qseen||{});
@@ -1115,13 +1174,12 @@ async function pullCloud(force){
   if(!data){cloudAt=0;cloudRev=0;saveMeta();await pushCloud(true);return;}
   const rAt=Date.parse(data.updated_at)||0;
   cloudRev=Number(data.rev)||1;
-  if(rAt>cloudAt||force){
-    const prevAt=cloudAt;
-    const merged=mergeSave(clone(S),data.data||{});
-    applySave(merged);
-    cloudAt=rAt;saveMeta();
-    if(force||rAt>prevAt) await pushCloud(true);
-  }
+  const newer=rAt>cloudAt;
+  const merged=mergeSave(clone(S),data.data||{});
+  const changed=JSON.stringify(merged)!==JSON.stringify(S);
+  applySave(merged);
+  cloudAt=Math.max(rAt,cloudAt);saveMeta();
+  if(force||newer||changed) await pushCloud(true);
   setSyncState('synced','已同步');
 }
 async function syncNow(){
@@ -2072,7 +2130,11 @@ function viewParent(){
     </div>
   </div>
   <div class="panel"><div class="eyebrow">CUSTOM AMMO // 家长加题</div><div class="section-title">添加专属练习题</div>
-      <p class="muted" style="margin-top:6px;margin-bottom:14px">自定义题目会混入对应科目第 5 关之后的混合关卡，并随账号自动同步到手机和 PC。</p>
+      <p class="muted" style="margin-top:6px">可手动录入，或批量上传 PDF / Word / Excel / CSV / TXT 等题库文档；导入后自动并入对应科目题型池参与轮换，并随账号同步到手机和 PC。</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0 16px">
+        <button class="btn sm" data-upload-open="1" type="button">📤 上传题库文档</button>
+        <span class="muted" style="font-size:11px">支持 PDF、Word(.docx)、Excel(.xlsx/.xls)、CSV、TXT、MD、JSON · 已导入自定义题 ${S.custom.length} 道</span>
+      </div>
       <form id="customForm" class="form-grid">
         <div class="field"><label>科目</label><select name="sub"><option value="math">数学</option><option value="chinese">语文</option><option value="english">英语</option></select></div>
         <div class="field"><label>题型</label><select name="type"><option value="choice">选择题</option><option value="blank">填空题</option><option value="calc">计算题</option><option value="word">应用题</option></select></div>
@@ -2149,10 +2211,343 @@ function exportCard(){
   }catch(e){toast('当前预览环境不支持下载，请截屏保存');}
 }
 
+/* ==================== 自定义题库文档上传与解析 ==================== */
+const UP_CDN={
+  pdfjs:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+  pdfWorker:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
+  mammoth:'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
+  xlsx:'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
+};
+const upLoaded={};
+function loadUpScript(src){
+  return new Promise((resolve,reject)=>{
+    if(upLoaded[src])return resolve();
+    const s=document.createElement('script');
+    s.src=src;s.async=true;
+    s.onload=()=>{upLoaded[src]=true;resolve();};
+    s.onerror=()=>reject(new Error('文档解析组件加载失败，请确认联网后重试'));
+    document.head.appendChild(s);
+  });
+}
+const UP_SUB_ALIAS={数学:'math',语文:'chinese',英语:'english','math':'math','chinese':'chinese','english':'english'};
+function upGuessSub(s,fallback){
+  const k=String(s||'').trim().toLowerCase();
+  if(!k)return fallback||'math';
+  for(const key in UP_SUB_ALIAS){if(k.indexOf(key.toLowerCase())>=0)return UP_SUB_ALIAS[key];}
+  return fallback||'math';
+}
+function upGuessType(q,o,sub){
+  if(o&&o.length===4)return 'choice';
+  if(sub==='math'&&/计算|解方程|化简|求值|解不等式/.test(q))return 'calc';
+  if(/（\s*）|\(\s*\)|____|__|填空|补写|默写|填一词|填出/.test(q))return 'blank';
+  if(sub==='math'&&/[=＝]/.test(q)&&!/[？?]$/.test(q))return 'calc';
+  return 'word';
+}
+function upCleanAns(raw,o){
+  let s=String(raw||'').trim().replace(/^(?:正确答案|参考答案|答案|答|选|answer|ans|key)\s*[:：]?\s*/i,'').replace(/[。．.；;]+$/,'').trim();
+  if(o&&o.length===4){
+    const m=s.match(/^([A-Da-d])(?:[\s.、．)）]|$)/);
+    if(m)return m[1].toUpperCase().charCodeAt(0)-65;
+    const idx=o.findIndex(x=>x&&(x===s||(s.length>=2&&x.indexOf(s)>=0)||(x.length>=2&&s.indexOf(x)>=0)));
+    return idx>=0?idx:null;
+  }
+  s=s.replace(/[（(【\[]\s*([^）)】\]]+)\s*[）)】\]]/g,'$1').trim();
+  return s||null;
+}
+function upMakeQuestion(raw){
+  const q=String(raw.q||'').trim();
+  if(!q||q.length<2)return null;
+  const o=Array.isArray(raw.o)?raw.o.map(x=>String(x||'').trim().replace(/^[A-Da-d]\s*[.、．)）:：]\s*/,'')):[];
+  const full=o.length===4&&o.every(Boolean);
+  const a=upCleanAns(raw.a,full?o:null);
+  if(a===null||a==='')return null;
+  const sub=upGuessSub(raw.sub||raw.src,raw.fallback||'math');
+  let type=raw.type&&TYPE_META[raw.type]?raw.type:upGuessType(q,full?o:null,sub);
+  if(type==='choice'&&(!full||typeof a!=='number'))type=upGuessType(q,null,sub);
+  if(type==='choice'&&typeof a!=='number')return null;
+  return {sub,type,q,a,e:String(raw.e||'').trim(),o:type==='choice'?o:undefined,src:String(raw.src||'上传题库').trim()};
+}
+const UP_COL_ALIAS={
+  q:['题干','题目','问题','question','stem','内容','试题'],
+  o:['选项','选项内容','options'],
+  a:['答案','正确答案','参考答案','answer','ans','key'],
+  e:['解析','解释','详解','解题思路','分析','analysis','explain','explanation'],
+  sub:['科目','学科','subject'],
+  type:['题型','类型','type'],
+  src:['来源','出处','source','src']
+};
+function upMapHeader(row){
+  const map={};
+  row.forEach((cell,i)=>{
+    const c=String(cell||'').trim().toLowerCase().replace(/\s+/g,'');
+    if(!c)return;
+    const om=c.match(/^(?:选项|option|选择)?([a-d])$/);
+    if(om){map[om[1].toUpperCase()]=i;return;}
+    if(/^选项(?:内容|列表)?$|^options?$/.test(c)){if(map.o===undefined)map.o=i;return;}
+    for(const k in UP_COL_ALIAS){
+      if(map[k]===undefined&&UP_COL_ALIAS[k].some(x=>c===x||(x.length>=2&&c.indexOf(x)>=0)))map[k]=i;
+    }
+  });
+  return map;
+}
+function upParseTable(rows,fileName,fallback){
+  if(!rows||!rows.length)return [];
+  const first=rows[0].map(x=>String(x||'').trim());
+  const h=upMapHeader(first);
+  let cols,start=0,qOff=0;
+  if(h.q!==undefined&&h.a!==undefined){cols=h;start=1;}
+  else{
+    qOff=/^\d{1,3}$/.test(first[0])?1:0;
+    const n=first.length;
+    if(n-qOff>=7){cols={q:qOff,A:qOff+1,B:qOff+2,C:qOff+3,D:qOff+4,a:qOff+5,e:qOff+6,sub:n>qOff+7?qOff+7:undefined,type:n>qOff+8?qOff+8:undefined};}
+    else if(n-qOff>=2){cols={q:qOff,a:qOff+1,e:n>qOff+2?qOff+2:undefined,sub:n>qOff+3?qOff+3:undefined,type:n>qOff+4?qOff+4:undefined};}
+    else cols={};
+  }
+  const out=[];
+  for(let i=start;i<rows.length;i++){
+    const r=rows[i]||[];
+    const cell=k=>cols[k]!==undefined?String(r[cols[k]]||'').trim():'';
+    let o=[];
+    if(cols.A!==undefined&&cols.B!==undefined&&cols.C!==undefined&&cols.D!==undefined){
+      o=[cell('A'),cell('B'),cell('C'),cell('D')];
+    }else if(cols.o!==undefined){
+      o=cell('o').split(/[|｜\n;；]/).map(x=>x.trim()).filter(Boolean);
+    }
+    const item=upMakeQuestion({
+      q:cell('q'),o:o.length===4?o:null,a:cell('a'),e:cell('e'),
+      sub:cell('sub')||'',type:cell('type'),src:cell('src')||fileName,fallback
+    });
+    if(item)out.push(item);
+  }
+  return out;
+}
+function upInlineSplit(s){
+  let e='',a='';
+  const ei=s.search(/(?:解析|详解|说明|解题思路|点评|explanation|explain|analysis)\s*[:：]/i);
+  if(ei>=0){e=s.slice(ei).replace(/^(?:解析|详解|说明|解题思路|点评|explanation|explain|analysis)\s*[:：]\s*/i,'').trim();s=s.slice(0,ei);}
+  const ai=s.search(/(?:正确答案|参考答案|答案|答|选|answer|ans|key)\s*[:：]/i);
+  if(ai>=0){a=s.slice(ai).replace(/^(?:正确答案|参考答案|答案|答|选|answer|ans|key)\s*[:：]\s*/i,'').trim();s=s.slice(0,ai);}
+  return {q:s.trim(),a,e};
+}
+function upInlineOpts(line){
+  const ms=[...line.matchAll(/(?:^|\s)([A-Da-d])\s*[.、．)）]\s*/g)];
+  if(ms.length<2)return null;
+  const o=[];
+  ms.forEach((m,i)=>{
+    const st=m.index+m[0].length,en=i+1<ms.length?ms[i+1].index:line.length;
+    o[m[1].toUpperCase().charCodeAt(0)-65]=line.slice(st,en).trim();
+  });
+  return o.length===4&&o.every(Boolean)?o:null;
+}
+function upParseText(text,fileName,fallback){
+  const norm=String(text||'').replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').replace(/[ \t]+/g,' ');
+  const lines=norm.split('\n').map(x=>x.trim());
+  const blocks=[];let cur=null;
+  const numRe=/^(?:第\s*)?(\d{1,3})\s*[.、．)）:：]\s*(.*)$/;
+  const optRe=/^([A-Da-d])\s*[.、．)）:：]\s*(.+)$/;
+  const ansRe=/^(?:正确答案|参考答案|答案|答|选|answer|ans|key)\s*[:：]\s*(.+)$/i;
+  const expRe=/^(?:解析|详解|说明|解题思路|点评|explanation|explain|analysis)\s*[:：]?\s*(.+)$/i;
+  const metaRe=/^(?:科目|学科|题型|来源|出处|subject|type|source)\s*[:：]\s*(.+)$/i;
+  const pushCur=()=>{if(cur)blocks.push(cur);cur=null;};
+  const newBlock=()=>({q:[],o:[],a:'',e:'',sub:'',type:'',src:fileName});
+  const addLine=line=>{
+    if(!cur)return;
+    const io=upInlineOpts(line);
+    if(io){cur.o=io;return;}
+    const om=line.match(optRe);
+    if(om){cur.o[om[1].toUpperCase().charCodeAt(0)-65]=om[2].trim();return;}
+    const am=line.match(ansRe);
+    if(am){
+      if(cur.a&&cur.q.length){pushCur();cur=newBlock();}
+      cur.a=am[1].trim();return;
+    }
+    const em=line.match(expRe);
+    if(em){cur.e=(cur.e?cur.e+'\n':'')+em[1].trim();return;}
+    const mm=line.match(metaRe);
+    if(mm){
+      if(/科目|学科|subject/i.test(line))cur.sub=mm[1].trim();
+      else if(/题型|type/i.test(line))cur.type=mm[1].trim();
+      else cur.src=mm[1].trim();
+      return;
+    }
+    const tag=line.match(/^[【\[](数学|语文|英语)[】\]]\s*/);
+    if(tag){cur.sub=tag[1];line=line.slice(tag[0].length).trim();}
+    const sp=upInlineSplit(line);
+    if(sp.q)cur.q.push(sp.q);
+    if(sp.a)cur.a=sp.a;
+    if(sp.e)cur.e=(cur.e?cur.e+'\n':'')+sp.e;
+  };
+  for(const line of lines){
+    if(!line)continue;
+    const m=line.match(numRe);
+    if(m&&!/^\d+\.\d/.test(line)&&!/^\d{4}[.、]/.test(line)){
+      pushCur();cur=newBlock();addLine(m[2]);continue;
+    }
+    if(!cur&&ansRe.test(line))cur=newBlock();
+    if(cur)addLine(line);
+  }
+  pushCur();
+  return blocks.map(b=>upMakeQuestion({
+    q:b.q.join(' ').replace(/\s+/g,' '),o:b.o.length===4?b.o:null,a:b.a,e:b.e,
+    sub:b.sub||'',type:b.type,src:b.src,fallback
+  })).filter(Boolean);
+}
+function upParseCSV(text){
+  const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').filter(l=>l.trim());
+  if(!lines.length)return [];
+  const sep=[',','\t',';','|'].map(s=>({s,n:(lines[0].match(new RegExp('\\'+s,'g'))||[]).length})).sort((a,b)=>b.n-a.n)[0].s;
+  return lines.map(l=>{
+    const out=[];let cur='',q=false;
+    for(let i=0;i<l.length;i++){
+      const ch=l[i];
+      if(ch==='"'){if(q&&l[i+1]==='"'){cur+='"';i++;}else q=!q;}
+      else if(ch===sep&&!q){out.push(cur.trim());cur='';}
+      else cur+=ch;
+    }
+    out.push(cur.trim());return out;
+  });
+}
+async function upReadFile(file){
+  const ext=(file.name.split('.').pop()||'').toLowerCase();
+  if(file.size>20*1024*1024)throw new Error('文件超过 20MB，请拆分后再上传');
+  if(ext==='pdf'){
+    await loadUpScript(UP_CDN.pdfjs);
+    if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc=UP_CDN.pdfWorker;
+    const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+    let text='';
+    for(let p=1;p<=pdf.numPages;p++){
+      const page=await pdf.getPage(p),tc=await page.getTextContent();
+      let lastY=null,line='';
+      for(const it of tc.items){
+        const y=it.transform&&it.transform[5];
+        if(lastY!==null&&typeof y==='number'&&Math.abs(y-lastY)>2){text+='\n'+line;line='';}
+        line+=(line?' ':'')+it.str;
+        if(typeof y==='number')lastY=y;
+      }
+      if(line)text+='\n'+line;
+      text+='\n';
+    }
+    if(!text.trim())throw new Error('该 PDF 未提取到文字（可能是扫描图片），请先 OCR 转成可复制文字');
+    return {kind:'text',text,fileName:file.name};
+  }
+  if(ext==='docx'){
+    await loadUpScript(UP_CDN.mammoth);
+    const r=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});
+    if(!r.value||!r.value.trim())throw new Error('未从 Word 文档中提取到文字');
+    return {kind:'text',text:r.value,fileName:file.name};
+  }
+  if(ext==='doc')throw new Error('旧版 .doc 暂不支持，请在 Word 中另存为 .docx 后上传');
+  if(ext==='xlsx'||ext==='xls'){
+    await loadUpScript(UP_CDN.xlsx);
+    const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+    let rows=[];
+    wb.SheetNames.forEach(sn=>{
+      const a=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:''});
+      if(a.length>rows.length)rows=a;
+    });
+    return {kind:'table',rows,fileName:file.name};
+  }
+  if(ext==='csv')return {kind:'table',rows:upParseCSV(await file.text()),fileName:file.name};
+  if(ext==='json'){
+    const text=await file.text();
+    try{
+      const j=JSON.parse(text),arr=Array.isArray(j)?j:(j.questions||j.bank||[]);
+      if(arr.length){
+        const rows=[['题干','选项','答案','解析','科目','题型','来源']];
+        arr.forEach(x=>rows.push([x.q||x.question||'',Array.isArray(x.o)?x.o.join('|'):(x.o||''),x.a!==undefined?x.a:(x.answer||''),x.e||x.explain||'',x.sub||x.subject||'',x.type||'',x.src||'']));
+        return {kind:'table',rows,fileName:file.name};
+      }
+    }catch(e){}
+    return {kind:'text',text,fileName:file.name};
+  }
+  if(ext==='txt'||ext==='md')return {kind:'text',text:await file.text(),fileName:file.name};
+  throw new Error('不支持的格式：.'+ext+'（支持 PDF、docx、xlsx、xls、csv、txt、md、json）');
+}
+let upParsed=[];
+function upSetStatus(msg,ok){
+  const el=document.getElementById('upStatus');
+  if(el){el.textContent=msg||'';el.className='sync-msg'+(ok?' ok':'');}
+}
+function openUploadModal(){
+  const m=document.getElementById('uploadModal');
+  if(!m)return;
+  m.classList.remove('hidden');upParsed=[];
+  document.getElementById('upResult').style.display='none';
+  upSetStatus('');
+}
+function closeUploadModal(){
+  const m=document.getElementById('uploadModal');if(m)m.classList.add('hidden');
+}
+function renderUpPreview(){
+  const box=document.getElementById('upResult');
+  if(!upParsed.length){box.style.display='none';return;}
+  box.style.display='';
+  const counts={math:0,chinese:0,english:0},types={choice:0,blank:0,calc:0,word:0};
+  upParsed.forEach(x=>{counts[x.sub]++;types[x.type]++;});
+  document.getElementById('upSummary').innerHTML='识别到 <b>'+upParsed.length+'</b> 道题 · '
+    +Object.keys(counts).filter(k=>counts[k]).map(k=>subName(k)+' '+counts[k]).join(' / ')+' · '
+    +Object.keys(types).filter(k=>types[k]).map(k=>TYPE_META[k].name+' '+types[k]).join(' / ');
+  document.getElementById('upList').innerHTML=upParsed.map((x,i)=>
+    '<label class="up-row"><input type="checkbox" data-upidx="'+i+'" checked>'
+    +'<div><div class="up-q"><span class="wb-tag s-'+x.sub+'">'+subName(x.sub)+'</span> '
+    +'<span class="wb-tag">'+TYPE_META[x.type].name+'</span> '+esc(x.q)+'</div>'
+    +'<div class="up-m">答案：'+esc(x.type==='choice'?'ABCD'[x.a]:x.a)
+    +(x.o?' · 选项：'+x.o.map((v,j)=>'ABCD'[j]+'.'+esc(v)).join(' '):'')
+    +(x.e?' · 解析：'+esc(x.e.slice(0,80)):'')
+    +' · 来源：'+esc(x.src)+'</div></div></label>').join('');
+}
+async function handleUploadFile(file){
+  if(!file)return;
+  upSetStatus('正在解析：'+file.name+' …');
+  try{
+    const parsed=await upReadFile(file);
+    const fallback=document.getElementById('upDefaultSub').value||'math';
+    let items=parsed.kind==='table'?upParseTable(parsed.rows,parsed.fileName,fallback):upParseText(parsed.text,parsed.fileName,fallback);
+    if(!items.length){upSetStatus('未识别到有效题目：请检查文档是否包含「答案」，或参考下方推荐格式');document.getElementById('upResult').style.display='none';return;}
+    upParsed=items;renderUpPreview();
+    upSetStatus('解析完成：'+file.name+'，共 '+items.length+' 道可导入题目',true);
+  }catch(err){
+    upSetStatus('解析失败：'+(err&&err.message||String(err)));
+    document.getElementById('upResult').style.display='none';
+  }
+}
+function importUploaded(){
+  const checks=[...document.querySelectorAll('#upList input[data-upidx]:checked')];
+  const existing=new Set((S.custom||[]).map(x=>x.q+'|'+x.type));
+  let added=0,dup=0;
+  checks.forEach(cb=>{
+    const x=upParsed[Number(cb.dataset.upidx)];if(!x)return;
+    if(existing.has(x.q+'|'+x.type)){dup++;return;}
+    existing.add(x.q+'|'+x.type);
+    S.custom.push(x);added++;
+  });
+  if(added){
+    save();beep('hit');render();
+    if(cloudSession)pushCloud(false).catch(()=>{});
+    toast('已导入 '+added+' 道题'+(dup?'，跳过重复 '+dup+' 道':''));
+  }else toast('没有可导入的新题'+(dup?'（'+dup+' 道与现有自定义题重复）':''));
+  closeUploadModal();
+}
+document.getElementById('uploadClose').addEventListener('click',closeUploadModal);
+document.getElementById('uploadModal').addEventListener('click',e=>{if(e.target.id==='uploadModal')closeUploadModal();});
+document.getElementById('upPickBtn').addEventListener('click',()=>document.getElementById('upFile').click());
+document.getElementById('upDrop').addEventListener('click',()=>document.getElementById('upFile').click());
+document.getElementById('upFile').addEventListener('change',e=>{handleUploadFile(e.target.files[0]);e.target.value='';});
+const upDrop=document.getElementById('upDrop');
+['dragenter','dragover'].forEach(ev=>upDrop.addEventListener(ev,e=>{e.preventDefault();upDrop.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>upDrop.addEventListener(ev,e=>{e.preventDefault();upDrop.classList.remove('drag');}));
+upDrop.addEventListener('drop',e=>{handleUploadFile(e.dataTransfer.files[0]);});
+document.getElementById('upSelectAll').addEventListener('click',()=>{document.querySelectorAll('#upList input[data-upidx]').forEach(c=>c.checked=true);});
+document.getElementById('upSelectNone').addEventListener('click',()=>{document.querySelectorAll('#upList input[data-upidx]').forEach(c=>c.checked=false);});
+document.getElementById('upImport').addEventListener('click',importUploaded);
+document.getElementById('upCancel').addEventListener('click',closeUploadModal);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.getElementById('uploadModal').classList.contains('hidden'))closeUploadModal();});
+
 /* ==================== 事件 ==================== */
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t) return;
-  if(t.closest('#syncModal'))return;
+  if(t.closest('#syncModal')||t.closest('#uploadModal'))return;
+  if(t.dataset.uploadOpen){openUploadModal();beep('click');return;}
   if(t.dataset.nav){
     if(t.dataset.wsub&&(t.dataset.wsub==='all'||SUBJECTS[t.dataset.wsub])){wrongSub=t.dataset.wsub;S.wrongSub=wrongSub;save();}
     screen=t.dataset.nav;beep('click');render();window.scrollTo(0,0);return;
