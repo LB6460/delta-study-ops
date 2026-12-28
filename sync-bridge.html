@@ -69,22 +69,57 @@ window.addEventListener('message',async e=>{
 });
 (async()=>{
   const url=new URL(location.href);
+  const back=new URL(location.origin+'/sync-bridge.html?sharecode=GNSZM5K3J3');
+  const oauthParam=url.searchParams.get('oauth');
+  function postOpener(d){
+    if(!window.opener||window.opener===window)return;
+    [ALLOWED_PARENT,location.origin].forEach(t=>{
+      try{ window.opener.postMessage(Object.assign({__syncBridge:1},d),t); }catch(e){}
+    });
+  }
+  if(oauthParam&&(oauthParam==='wechat'||oauthParam==='workbuddy')&&!url.searchParams.has('code')&&!url.searchParams.has('error')){
+    setMsg('<h2>正在打开授权…</h2><p class="muted">请在本窗口完成登录，完成后会自动返回工作台。</p>');
+    try{
+      const r=await cloud.auth.signInWithOAuth({provider:oauthParam,redirectTo:back.toString()});
+      if(r.error){
+        const m=String(r.error.message||r.error);
+        setMsg('<h2>登录发起失败</h2><p class="muted">'+m+'</p>');
+        postOpener({type:'event',event:'login_error',message:m});
+      }else if(r.data&&r.data.url){ location.assign(r.data.url); }
+      else{
+        setMsg('<h2>登录发起失败</h2><p class="muted">请重试</p>');
+        postOpener({type:'event',event:'login_error',message:'登录发起失败，请重试'});
+      }
+    }catch(err){
+      const m=String(err&&err.message||err);
+      setMsg('<h2>登录发起失败</h2><p class="muted">'+m+'</p>');
+      postOpener({type:'event',event:'login_error',message:m});
+    }
+    return;
+  }
   if(url.searchParams.has('code')||url.searchParams.has('error')){
     const provider=url.searchParams.get('provider');
     let res=null;
     try{
       if(provider==='workbuddy'&&typeof cloud.auth.handleWorkBuddyCallback==='function') res=await cloud.auth.handleWorkBuddyCallback();
       else if(provider==='wechat'&&typeof cloud.auth.handleWechatWebCallback==='function') res=await cloud.auth.handleWechatWebCallback();
+      else if(typeof cloud.auth.handleWechatWebCallback==='function') res=await cloud.auth.handleWechatWebCallback();
     }catch(err){ res={error:err}; }
     ['code','state','provider','error','error_description'].forEach(k=>url.searchParams.delete(k));
     history.replaceState(null,'',url.pathname+url.search+url.hash);
     if(res&&res.error){
-      setMsg('<h2>登录未完成</h2><p class="muted">'+String(res.error.message||res.error)+'</p>');
-      notify({type:'event',event:'login_error',message:String(res.error.message||res.error)});
+      const m=String(res.error.message||res.error);
+      setMsg('<h2>登录未完成</h2><p class="muted">'+m+'</p>');
+      notify({type:'event',event:'login_error',message:m});
+      postOpener({type:'event',event:'login_error',message:m});
     }else{
       const s=await cloud.auth.getSession();
       setMsg('<h2>登录成功</h2><p class="muted">正在返回学习工作台…</p>');
       notify({type:'event',event:'signed_in',session:s.data||null});
+      postOpener({type:'event',event:'signed_in',session:s.data||null});
+      if(window.opener&&window.opener!==window){
+        setTimeout(()=>{ try{ window.close(); }catch(e){} },800);
+      }
     }
   }else{
     let s={data:null};
