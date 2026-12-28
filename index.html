@@ -487,11 +487,12 @@ button{cursor:pointer}
     <button class="modal-close" id="uploadClose" aria-label="关闭">×</button>
     <div class="eyebrow">IMPORT BANK // 自定义题库上传</div>
     <h3>上传题库文档</h3>
-    <p class="muted" style="margin-top:6px">支持 PDF、Word（.docx）、Excel（.xlsx/.xls）、CSV、TXT、Markdown、JSON。文件仅在本机解析，题目导入后随账号同步到手机和 PC。</p>
+    <p class="muted" style="margin-top:6px">支持 PDF、Word（.docx）、Excel（.xlsx/.xls）、CSV、TXT、Markdown、JSON。文件仅在本机解析，题目导入后随账号同步到手机和 PC；勾选共享后所有人都能抽到。</p>
     <div class="up-bar">
       <label class="muted" style="font-size:12px">默认科目
         <select id="upDefaultSub"><option value="math">数学</option><option value="chinese">语文</option><option value="english">英语</option></select>
       </label>
+      <label class="muted" style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="upShareAll"> 共享给所有人</label>
       <button class="btn sm" id="upPickBtn" type="button">📁 选择文件</button>
       <input type="file" id="upFile" accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md,.json" hidden>
     </div>
@@ -513,7 +514,8 @@ button{cursor:pointer}
     <div class="sync-note">
       <b>表格推荐列</b>：题干 / 选项A / 选项B / 选项C / 选项D / 答案 / 解析 / 科目 / 题型 / 来源（可缺列，按表头自动识别）。<br>
       <b>文档推荐写法</b>：<code>1. 题干 … A. … B. … C. … D. … 答案：B 解析：…</code>，也支持填空题、计算题、应用题。<br>
-      <b>说明</b>：扫描版 PDF 或图片需先 OCR 转为可复制文字；旧版 .doc 请先另存为 .docx；表格中「科目」列可分别填数学/语文/英语，留空则使用上方默认科目。
+      <b>说明</b>：扫描版 PDF 或图片需先 OCR 转为可复制文字；旧版 .doc 请先另存为 .docx；表格中「科目」列可分别填数学/语文/英语，留空则使用上方默认科目。<br>
+      <b>共享给所有人</b>：勾选后导入的题目会写入公共共享题库，所有打开工作台的人都能抽到（需先登录；仅上传者本人可在家长指挥台删除）。
     </div>
   </div>
 </div>
@@ -927,12 +929,24 @@ Object.entries(SUBJECTS).forEach(([sub,o])=>{
     });
   });
 });
+let SHARED_BANK=[];
+function sharedToQuestion(x,i){
+  const sub=x.sub,type=x.type;
+  return Object.assign({},x,{
+    id:'shared-'+(x.id||i),sub,type,
+    a:type==='choice'?Number(x.a):String(x.a==null?'':x.a),
+    o:type==='choice'&&Array.isArray(x.o)?x.o:undefined,
+    kp:x.kp||autoKp(sub,type,x),diff:Number(x.diff)||2,
+    src:x.src||'共享题库',shared:true
+  });
+}
 function allQuestions(sub,type){
   const base=(SUBJECTS[sub].bank[type]||[]).slice();
   const custom=(S.custom||[]).filter(x=>x.sub===sub&&x.type===type).map((x,i)=>Object.assign({},x,{
     id:'custom-'+sub+'-'+type+'-'+i,sub,type,kp:autoKp(sub,type,x),diff:2,src:x.src||'家长自定义题'
   }));
-  return base.concat(custom);
+  const shared=SHARED_BANK.filter(x=>x.sub===sub&&x.type===type).map(sharedToQuestion);
+  return base.concat(custom,shared);
 }
 function bankSize(){
   let n=0;Object.keys(SUBJECTS).forEach(s=>Object.keys(SUBJECTS[s].bank).forEach(t=>{n+=SUBJECTS[s].bank[t].length;}));return n;
@@ -1060,6 +1074,29 @@ function dbUpsert(payload){
 function authCall(method,args){
   return IS_BRIDGE_CLIENT?bridgeCall(method,args):cloud.auth[method](args);
 }
+function dbSharedSelect(){
+  return IS_BRIDGE_CLIENT?bridgeCall('sharedSelect',{})
+    :cloud.database.from('shared_bank').select('id,owner_id,owner_name,sub,type,kp,q,o,a,e,src,diff,created_at');
+}
+function dbSharedInsert(rows){
+  return IS_BRIDGE_CLIENT?bridgeCall('sharedInsert',{rows})
+    :cloud.database.from('shared_bank').insert(rows).select('id,q,type');
+}
+function dbSharedDelete(id){
+  return IS_BRIDGE_CLIENT?bridgeCall('sharedDelete',{id})
+    :cloud.database.from('shared_bank').delete().eq('id',id);
+}
+async function loadSharedBank(silent){
+  if(!cloud)return;
+  try{
+    const r=await dbSharedSelect();
+    if(r&&r.error)throw r.error;
+    SHARED_BANK=Array.isArray(r&&r.data)?r.data:[];
+  }catch(e){
+    if(!silent)toast('共享题库加载失败，请稍后刷新');
+  }
+  if(screen==='parent'||screen==='map'||screen==='home')render();
+}
 function loadMeta(){ try{ return JSON.parse(localStorage.getItem(META_KEY))||{}; }catch(e){ return {}; } }
 function saveMeta(){ try{ localStorage.setItem(META_KEY,JSON.stringify({cloudAt,cloudRev,uid:cloudSession&&cloudSession.user&&cloudSession.user.id})); }catch(e){} }
 (function(){const m=loadMeta();cloudAt=Number(m.cloudAt)||0;cloudRev=Number(m.cloudRev)||0;})();
@@ -1184,7 +1221,7 @@ async function pullCloud(force){
 }
 async function syncNow(){
   if(!cloudSession){showSyncModal();return;}
-  try{ await pullCloud(false); await pushCloud(false); toast('云端同步完成'); }
+  try{ await pullCloud(false); await pushCloud(false); await loadSharedBank(true); toast('云端同步完成'); }
   catch(e){ setSyncState('error','同步异常'); toast('同步失败，请稍后重试'); }
 }
 function acctLabel(u){
@@ -1304,6 +1341,7 @@ async function afterAuth(session){
   saveMeta();setSyncState('busy','同步中…');
   try{ await pullCloud(false); }
   catch(e){ setSyncState('error','同步异常'); toast('云端同步失败，请稍后重试'); }
+  await loadSharedBank(true);
   if(screen==='parent')render();
 }
 async function restoreAuth(){
@@ -1341,7 +1379,7 @@ async function initCloud(){
   if(IS_BRIDGE_CLIENT){
     try{ await bridgeCall('getSession'); }
     catch(e){ setSyncState('error','同步未连接 · 点此重试'); renderSyncModal(); return; }
-    await restoreAuth(); renderSyncModal(); return;
+    await restoreAuth(); await loadSharedBank(true); renderSyncModal(); return;
   }
   if(!window.WorkBuddyCloud||typeof WorkBuddyCloud.createWorkBuddyCloud!=='function'){setSyncState('error','同步组件未加载');renderSyncModal();return;}
   try{ cloud=WorkBuddyCloud.createWorkBuddyCloud(CLOUD_CFG); }
@@ -1357,6 +1395,7 @@ async function initCloud(){
     });
   }catch(e){}
   await restoreAuth();
+  await loadSharedBank(true);
   renderSyncModal();
 }
 
@@ -2146,6 +2185,22 @@ function viewParent(){
       </form>
       ${S.custom.length?'<p class="muted" style="margin-top:10px">已添加 '+S.custom.length+' 道自定义题 <button class="hint-btn" data-clear-custom="1">清空</button></p>':''}
   </div>
+  <div class="panel"><div class="eyebrow">SHARED BANK // 公共共享题库</div>
+    <div class="section-title">所有人共用 · 当前 ${SHARED_BANK.length} 道</div>
+    <p class="muted" style="margin-top:6px">上传题库文档时勾选「共享给所有人」，题目会写入公共题库并并入对应科目题型池，所有打开工作台的人都能抽到（含未登录用户）。仅上传者本人可删除自己共享的题。</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0 14px">
+      <button class="btn sm ghost" data-shared-refresh="1" type="button">🔄 刷新共享题库</button>
+      ${Object.keys(SUBJECTS).map(k=>'<span class="wb-tag s-'+k+'">'+esc(subName(k))+' '+SHARED_BANK.filter(x=>x.sub===k).length+' 道</span>').join('')}
+    </div>
+    ${SHARED_BANK.length?'<div class="up-list" style="max-height:280px">'+SHARED_BANK.slice(0,40).map(x=>{
+      const uid=cloudSession&&(cloudSession.user||cloudSession).id;
+      const mine=uid&&x.owner_id===uid;
+      return '<div class="wrong-row"><div class="w-q">'+subTag(x.sub)+esc(x.q)+'</div><div class="w-m">'
+        +esc(subName(x.sub))+' · '+esc(TYPE_META[x.type]?TYPE_META[x.type].name:x.type)
+        +' · 来源：'+esc(x.src||'共享题库')
+        +(mine?' <button class="hint-btn" data-shared-del="'+esc(x.id)+'">删除</button>':'')+'</div></div>';
+    }).join('')+'</div>':'<div class="empty">暂无共享题，上传题库文档时勾选「共享给所有人」即可添加。</div>'}
+  </div>
   <div class="panel"><div class="eyebrow">ERROR LOG // 三科错题本</div>
     <div class="section-title">最近错题（最多保留 200 条，详细特训请前往错题库）</div>
     <div style="margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -2511,20 +2566,44 @@ async function handleUploadFile(file){
     document.getElementById('upResult').style.display='none';
   }
 }
-function importUploaded(){
+async function importUploaded(){
   const checks=[...document.querySelectorAll('#upList input[data-upidx]:checked')];
+  const shareBox=document.getElementById('upShareAll');
+  const share=!!(shareBox&&shareBox.checked);
+  if(share&&!cloudSession){toast('共享给所有人需要先登录，请先完成云同步登录');showSyncModal();return;}
   const existing=new Set((S.custom||[]).map(x=>x.q+'|'+x.type));
+  const chosen=[];
   let added=0,dup=0;
   checks.forEach(cb=>{
     const x=upParsed[Number(cb.dataset.upidx)];if(!x)return;
     if(existing.has(x.q+'|'+x.type)){dup++;return;}
     existing.add(x.q+'|'+x.type);
-    S.custom.push(x);added++;
+    S.custom.push(x);chosen.push(x);added++;
   });
   if(added){
     save();beep('hit');render();
     if(cloudSession)pushCloud(false).catch(()=>{});
-    toast('已导入 '+added+' 道题'+(dup?'，跳过重复 '+dup+' 道':''));
+    let sharedOk=0;
+    if(share){
+      const u=cloudSession.user||cloudSession;
+      const rows=chosen.map(x=>({
+        owner_id:u&&u.id,owner_name:(u&&(u.name||u.phone))||null,
+        sub:x.sub,type:x.type,kp:autoKp(x.sub,x.type,x),q:x.q,
+        o:x.type==='choice'?(x.o||[]):null,a:String(x.a),e:x.e||'',
+        src:x.src||'共享题库',diff:2
+      }));
+      try{
+        const r=await dbSharedInsert(rows);
+        if(r&&r.error)throw r.error;
+        sharedOk=rows.length;
+      }catch(e){
+        for(const row of rows){
+          try{const one=await dbSharedInsert([row]);if(!one||!one.error)sharedOk++;}catch(_){}
+        }
+      }
+      await loadSharedBank(true);
+    }
+    toast('已导入 '+added+' 道题'+(share?'，其中 '+sharedOk+' 道已共享给所有人':'')+(dup?'，跳过重复 '+dup+' 道':''));
   }else toast('没有可导入的新题'+(dup?'（'+dup+' 道与现有自定义题重复）':''));
   closeUploadModal();
 }
@@ -2580,6 +2659,19 @@ document.addEventListener('click',e=>{
   }
   if(t.dataset.clearCustom){
     if(confirm('清空所有家长自定义题目？')){S.custom=[];save();render();toast('已清空');}return;
+  }
+  if(t.dataset.sharedRefresh!==undefined){
+    loadSharedBank(false).then(()=>toast('共享题库已刷新'));return;
+  }
+  if(t.dataset.sharedDel!==undefined){
+    if(!cloudSession){toast('请先登录后再删除共享题');return;}
+    if(confirm('确定删除这道共享题？其他人的题库也会同步移除。')){
+      dbSharedDelete(Number(t.dataset.sharedDel)).then(r=>{
+        if(r&&r.error)throw r.error;
+        return loadSharedBank(true);
+      }).then(()=>toast('已删除共享题')).catch(()=>toast('删除失败，请稍后重试'));
+    }
+    return;
   }
 });
 document.getElementById('view').addEventListener('change',e=>{
