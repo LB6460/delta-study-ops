@@ -1182,17 +1182,20 @@ function hideSyncModal(){document.getElementById('syncModal').classList.add('hid
 function startOAuth(provider){
   if(!cloud){syncMsg('同步服务未连接，请在正式分享链接中打开');return;}
   if(IS_BRIDGE_CLIENT){
+    ensureBridge();
     setSyncState('busy','登录中…');
-    syncMsg('正在打开安全登录窗口，请完成授权…',true);
-    if(bridgeFrame)bridgeFrame.classList.add('visible');
+    syncMsg('已打开独立登录窗口，请在弹窗中完成授权…',true);
     clearTimeout(oauthTimer);
     oauthTimer=setTimeout(()=>{
       hideBridgeOverlay();setSyncState(cloudSession?'synced':'local');
       syncMsg('登录窗口已关闭，未完成授权，可重试');
-    },45000);
-    bridgeCall('oauth',{provider}).then(r=>{
-      if(r&&r.error){hideBridgeOverlay();setSyncState(cloudSession?'synced':'local');syncMsg(r.error.message||'登录发起失败');}
-    }).catch(()=>{hideBridgeOverlay();setSyncState(cloudSession?'synced':'local');syncMsg('登录发起失败，请检查网络');});
+    },90000);
+    const pop=window.open(BRIDGE_ORIGIN+'/sync-bridge.html?sharecode=GNSZM5K3J3&oauth='+provider,'_blank','width=460,height=680');
+    if(!pop){
+      clearTimeout(oauthTimer);hideBridgeOverlay();
+      setSyncState(cloudSession?'synced':'local');
+      syncMsg('浏览器拦截了登录弹窗，请允许弹窗后重试，或改用「手机号验证码」登录');
+    }
     return;
   }
   const back=new URL(location.href);
