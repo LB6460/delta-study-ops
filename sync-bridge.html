@@ -52,6 +52,9 @@ async function call(method,args){
   }
   if(method==='select') return await cloud.database.from('study_save').select(args.cols).maybeSingle();
   if(method==='upsert') return await cloud.database.from('study_save').upsert(args.payload,{onConflict:'owner_id'}).select('rev,updated_at').maybeSingle();
+  if(method==='sharedSelect') return await cloud.database.from('shared_bank').select('id,owner_id,owner_name,sub,type,kp,q,o,a,e,src,diff,created_at');
+  if(method==='sharedInsert') return await cloud.database.from('shared_bank').insert(args.rows).select('id,q,type');
+  if(method==='sharedDelete') return await cloud.database.from('shared_bank').delete().eq('id',args.id);
   throw new Error('未知指令：'+method);
 }
 window.addEventListener('message',async e=>{
